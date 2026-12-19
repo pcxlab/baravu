@@ -10,4 +10,16 @@ contextBridge.exposeInMainWorld('baravu', {
   insertText: (text: string) => {
     return ipcRenderer.invoke('text:insert', text)
   },
+
+  autoInsertText: (text: string) => {
+    return ipcRenderer.invoke('text:auto-insert', text)
+  },
+
+  onToggleRecording: (callback: () => void) => {
+    ipcRenderer.on('shortcut:toggle-recording', callback)
+
+    return () => {
+      ipcRenderer.removeListener('shortcut:toggle-recording', callback)
+    }
+  },
 })

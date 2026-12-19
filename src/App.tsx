@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import './App.css'
 
 function App() {
@@ -17,6 +17,7 @@ function App() {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const audioChunksRef = useRef<Blob[]>([])
+  const toggleRecordingRef = useRef<() => void>(() => {})
 
   async function startRecording() {
     try {
@@ -27,42 +28,35 @@ function App() {
       setOriginalTranscription('')
       setImprovedTranscription('')
 
-      // Request microphone access.
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: true,
       })
 
       streamRef.current = stream
 
-      // Create audio recorder.
       const recorder = new MediaRecorder(stream)
 
       mediaRecorderRef.current = recorder
       audioChunksRef.current = []
 
-      // Collect recorded audio.
       recorder.ondataavailable = (event) => {
         if (event.data.size > 0) {
           audioChunksRef.current.push(event.data)
         }
       }
 
-      // Process recording when stopped.
       recorder.onstop = async () => {
         const audioBlob = new Blob(audioChunksRef.current, {
           type: recorder.mimeType || 'audio/webm',
         })
 
-        // Keep the recording available for playback and download.
         const url = URL.createObjectURL(audioBlob)
         setAudioUrl(url)
 
-        // Release the microphone.
         stream.getTracks().forEach((track) => track.stop())
         streamRef.current = null
 
         try {
-          // Step 1: Send audio to Whisper for transcription.
           setIsTranscribing(true)
           setError('')
 
@@ -87,7 +81,6 @@ function App() {
           }
 
           const transcriptionResult = await transcriptionResponse.json()
-
           const originalText = transcriptionResult.text
 
           setOriginalTranscription(originalText)
@@ -96,7 +89,6 @@ function App() {
             throw new Error('No speech was detected in the recording.')
           }
 
-          // Step 2: Send transcription to Gemini for improvement.
           setIsTranscribing(false)
           setIsProcessing(true)
 
@@ -118,8 +110,32 @@ function App() {
           }
 
           const processingResult = await processingResponse.json()
+          const improvedText = processingResult.improved_text
 
-          setImprovedTranscription(processingResult.improved_text)
+          if (typeof improvedText !== 'string' || !improvedText.trim()) {
+            throw new Error('AI did not return any improved text.')
+          }
+
+          setImprovedTranscription(improvedText)
+
+          // Automatically paste the improved text into the active Windows application.
+          try {
+            setInsertStatus('Inserting...')
+            await window.baravu.autoInsertText(improvedText)
+            setInsertStatus('Inserted!')
+
+            window.setTimeout(() => {
+              setInsertStatus('')
+            }, 2000)
+          } catch (insertError) {
+            console.error('Automatic text insertion error:', insertError)
+            setInsertStatus('')
+            setError(
+              insertError instanceof Error
+                ? `Text was improved, but automatic insertion failed: ${insertError.message}`
+                : 'Text was improved, but automatic insertion failed.'
+            )
+          }
 
         } catch (err) {
           console.error('Processing error:', err)
@@ -159,15 +175,30 @@ function App() {
     setIsRecording(false)
   }
 
-  function toggleRecording() {
+  const toggleRecording = useCallback(() => {
+    if (isTranscribing || isProcessing) {
+      return
+    }
+
     if (isRecording) {
       stopRecording()
     } else {
       void startRecording()
     }
-  }
+  }, [isRecording, isTranscribing, isProcessing])
 
-  // Copy AI-improved text to the clipboard.
+  // Keep the latest recording function available to the global shortcut.
+  useEffect(() => {
+    toggleRecordingRef.current = toggleRecording
+  }, [toggleRecording])
+
+  // Listen for the Electron global keyboard shortcut.
+  useEffect(() => {
+    return window.baravu.onToggleRecording(() => {
+      toggleRecordingRef.current()
+    })
+  }, [])
+
   async function copyImprovedText() {
     try {
       await window.baravu.copyText(improvedTranscription)
@@ -184,7 +215,6 @@ function App() {
     }
   }
 
-  // Insert AI-improved text into the previously active Windows application.
   async function insertImprovedText() {
     try {
       setError('')
@@ -209,7 +239,6 @@ function App() {
     }
   }
 
-  // Clean up microphone and audio resources.
   useEffect(() => {
     return () => {
       const recorder = mediaRecorderRef.current
@@ -281,14 +310,14 @@ function App() {
 
           <p className="recording-description">
             {isRecording
-              ? 'Press the button to stop.'
+              ? 'Press the shortcut or button to stop.'
               : isBusy
                 ? 'Please wait while Baravu processes your recording.'
-                : 'Click the microphone button to begin.'}
+                : 'Click the microphone or press Ctrl + Shift + Space to begin.'}
           </p>
 
           <div className="shortcut-hint">
-            Global shortcut coming soon
+            Global shortcut: Ctrl + Shift + Space
           </div>
 
           {error && (
