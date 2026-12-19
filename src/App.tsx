@@ -3,6 +3,7 @@ import './App.css'
 
 function App() {
   const [isRecording, setIsRecording] = useState(false)
+  const [isTranscribing, setIsTranscribing] = useState(false)
   const [transcription, setTranscription] = useState('')
   const [audioUrl, setAudioUrl] = useState<string | null>(null)
   const [error, setError] = useState('')
@@ -37,17 +38,55 @@ function App() {
       }
 
       // Process recording when stopped
-      recorder.onstop = () => {
-        const audioBlob = new Blob(audioChunksRef.current, {
-          type: recorder.mimeType || 'audio/webm',
-        })
+      recorder.onstop = async () => {
+  const audioBlob = new Blob(audioChunksRef.current, {
+    type: recorder.mimeType || 'audio/webm',
+  })
 
-        const url = URL.createObjectURL(audioBlob)
-        setAudioUrl(url)
+  // Keep the recording available for playback and download.
+  const url = URL.createObjectURL(audioBlob)
+  setAudioUrl(url)
 
-        stream.getTracks().forEach((track) => track.stop())
-        streamRef.current = null
+  // Release the microphone.
+  stream.getTracks().forEach((track) => track.stop())
+  streamRef.current = null
+
+  // Send audio to the Python API.
+  try {
+    setIsTranscribing(true)
+    setError('')
+
+    const formData = new FormData()
+
+    formData.append(
+      'file',
+      audioBlob,
+      'baravu-recording.webm'
+    )
+
+    const response = await fetch(
+      'http://127.0.0.1:8000/transcribe',
+      {
+        method: 'POST',
+        body: formData,
       }
+    )
+
+    if (!response.ok) {
+      throw new Error('Transcription request failed.')
+    }
+
+    const result = await response.json()
+
+    setTranscription(result.text)
+
+  } catch (err) {
+    console.error('Transcription error:', err)
+    setError('Unable to transcribe audio. Please try again.')
+  } finally {
+    setIsTranscribing(false)
+  }
+}
 
       recorder.start()
       setIsRecording(true)
@@ -179,7 +218,9 @@ function App() {
         <section className="transcription-card">
 
           <div className="transcription-header">
-            <h3>Transcription</h3>
+            <h3>
+              {isTranscribing ? 'Transcribing...' : 'Transcription'}
+            </h3>
             <span>Draft</span>
           </div>
 
