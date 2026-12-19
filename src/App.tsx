@@ -154,7 +154,25 @@ function App() {
         {audioUrl && (
           <section className="transcription-card">
             <h3>Recorded Audio</h3>
-            <audio controls src={audioUrl} style={{ width: '100%', marginTop: '15px' }} />
+
+            <audio
+              controls
+              src={audioUrl}
+              style={{ width: '100%', marginTop: '15px' }}
+            />
+
+            <a
+              href={audioUrl}
+              download="baravu-recording.webm"
+              className="header-button"
+              style={{
+                display: 'inline-block',
+                marginTop: '15px',
+                textDecoration: 'none',
+              }}
+            >
+              Download Recording
+            </a>
           </section>
         )}
 
