@@ -1,4 +1,4 @@
-import { app, BrowserWindow, session } from 'electron'
+import { app, BrowserWindow, session, ipcMain, clipboard } from 'electron'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -19,9 +19,20 @@ function createWindow() {
   mainWindow.loadURL('http://localhost:5173')
 }
 
+// Handle clipboard requests from the React application.
+ipcMain.handle('clipboard:write-text', (_event, text: string) => {
+  if (typeof text !== 'string') {
+    throw new Error('Invalid clipboard text.')
+  }
+
+  clipboard.writeText(text)
+
+  return true
+})
+
 app.whenReady().then(() => {
 
-  // Allow microphone access
+  // Allow microphone access.
   session.defaultSession.setPermissionRequestHandler(
     (_webContents, permission, callback) => {
       callback(permission === 'media')

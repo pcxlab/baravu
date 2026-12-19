@@ -1,6 +1,8 @@
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi import FastAPI, UploadFile, File, HTTPException
+from pydantic import BaseModel
 from pathlib import Path
+from python.processing.factory import get_ai_provider
 import tempfile
 
 from python.transcribe import transcribe_audio
@@ -10,6 +12,9 @@ app = FastAPI(
     description="Local speech transcription service",
     version="1.0.0"
 )
+
+class TextProcessingRequest(BaseModel):
+    text: str
 
 app.add_middleware(
     CORSMiddleware,
@@ -67,3 +72,30 @@ async def transcribe(file: UploadFile = File(...)):
     finally:
         if "temp_path" in locals():
             temp_path.unlink(missing_ok=True)
+
+@app.post("/process-text")
+async def process_text(request: TextProcessingRequest):
+
+    if not request.text.strip():
+        raise HTTPException(
+            status_code=400,
+            detail="No text provided"
+        )
+
+    try:
+        provider = get_ai_provider()
+
+        improved_text = provider.process_text(request.text)
+
+        return {
+            "success": True,
+            "provider": type(provider).__name__,
+            "original_text": request.text,
+            "improved_text": improved_text
+        }
+
+    except Exception as error:
+        raise HTTPException(
+            status_code=500,
+            detail=str(error)
+        )

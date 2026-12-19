@@ -4,9 +4,14 @@ import './App.css'
 function App() {
   const [isRecording, setIsRecording] = useState(false)
   const [isTranscribing, setIsTranscribing] = useState(false)
-  const [transcription, setTranscription] = useState('')
+  const [isProcessing, setIsProcessing] = useState(false)
+
+  const [originalTranscription, setOriginalTranscription] = useState('')
+  const [improvedTranscription, setImprovedTranscription] = useState('')
+
   const [audioUrl, setAudioUrl] = useState<string | null>(null)
   const [error, setError] = useState('')
+  const [copyStatus, setCopyStatus] = useState('')
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
@@ -15,78 +20,118 @@ function App() {
   async function startRecording() {
     try {
       setError('')
+      setCopyStatus('')
       setAudioUrl(null)
+      setOriginalTranscription('')
+      setImprovedTranscription('')
 
-      // Request microphone access
+      // Request microphone access.
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: true,
       })
 
       streamRef.current = stream
 
-      // Create audio recorder
+      // Create audio recorder.
       const recorder = new MediaRecorder(stream)
 
       mediaRecorderRef.current = recorder
       audioChunksRef.current = []
 
-      // Collect recorded audio
+      // Collect recorded audio.
       recorder.ondataavailable = (event) => {
         if (event.data.size > 0) {
           audioChunksRef.current.push(event.data)
         }
       }
 
-      // Process recording when stopped
+      // Process recording when stopped.
       recorder.onstop = async () => {
-  const audioBlob = new Blob(audioChunksRef.current, {
-    type: recorder.mimeType || 'audio/webm',
-  })
+        const audioBlob = new Blob(audioChunksRef.current, {
+          type: recorder.mimeType || 'audio/webm',
+        })
 
-  // Keep the recording available for playback and download.
-  const url = URL.createObjectURL(audioBlob)
-  setAudioUrl(url)
+        // Keep the recording available for playback and download.
+        const url = URL.createObjectURL(audioBlob)
+        setAudioUrl(url)
 
-  // Release the microphone.
-  stream.getTracks().forEach((track) => track.stop())
-  streamRef.current = null
+        // Release the microphone.
+        stream.getTracks().forEach((track) => track.stop())
+        streamRef.current = null
 
-  // Send audio to the Python API.
-  try {
-    setIsTranscribing(true)
-    setError('')
+        try {
+          // Step 1: Send audio to Whisper for transcription.
+          setIsTranscribing(true)
+          setError('')
 
-    const formData = new FormData()
+          const formData = new FormData()
 
-    formData.append(
-      'file',
-      audioBlob,
-      'baravu-recording.webm'
-    )
+          formData.append(
+            'file',
+            audioBlob,
+            'baravu-recording.webm'
+          )
 
-    const response = await fetch(
-      'http://127.0.0.1:8000/transcribe',
-      {
-        method: 'POST',
-        body: formData,
+          const transcriptionResponse = await fetch(
+            'http://127.0.0.1:8000/transcribe',
+            {
+              method: 'POST',
+              body: formData,
+            }
+          )
+
+          if (!transcriptionResponse.ok) {
+            throw new Error('Transcription request failed.')
+          }
+
+          const transcriptionResult = await transcriptionResponse.json()
+
+          const originalText = transcriptionResult.text
+
+          setOriginalTranscription(originalText)
+
+          if (!originalText || !originalText.trim()) {
+            throw new Error('No speech was detected in the recording.')
+          }
+
+          // Step 2: Send transcription to Gemini for improvement.
+          setIsTranscribing(false)
+          setIsProcessing(true)
+
+          const processingResponse = await fetch(
+            'http://127.0.0.1:8000/process-text',
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                text: originalText,
+              }),
+            }
+          )
+
+          if (!processingResponse.ok) {
+            throw new Error('AI text processing request failed.')
+          }
+
+          const processingResult = await processingResponse.json()
+
+          setImprovedTranscription(processingResult.improved_text)
+
+        } catch (err) {
+          console.error('Processing error:', err)
+
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to process the recording.'
+          )
+        } finally {
+          setIsTranscribing(false)
+          setIsProcessing(false)
+        }
       }
-    )
-
-    if (!response.ok) {
-      throw new Error('Transcription request failed.')
-    }
-
-    const result = await response.json()
-
-    setTranscription(result.text)
-
-  } catch (err) {
-    console.error('Transcription error:', err)
-    setError('Unable to transcribe audio. Please try again.')
-  } finally {
-    setIsTranscribing(false)
-  }
-}
 
       recorder.start()
       setIsRecording(true)
@@ -120,7 +165,24 @@ function App() {
     }
   }
 
-  // Clean up microphone and audio resources
+  // Copy AI-improved text to the clipboard.
+  async function copyImprovedText() {
+    try {
+      await window.baravu.copyText(improvedTranscription)
+
+      setCopyStatus('Copied!')
+
+      window.setTimeout(() => {
+        setCopyStatus('')
+      }, 2000)
+
+    } catch (err) {
+      console.error('Clipboard error:', err)
+      setError('Unable to copy text to clipboard.')
+    }
+  }
+
+  // Clean up microphone and audio resources.
   useEffect(() => {
     return () => {
       const recorder = mediaRecorderRef.current
@@ -132,6 +194,8 @@ function App() {
       streamRef.current?.getTracks().forEach((track) => track.stop())
     }
   }, [])
+
+  const isBusy = isTranscribing || isProcessing
 
   return (
     <div className="app-container">
@@ -159,23 +223,41 @@ function App() {
 
           <div className="recording-status">
             <span className={`status-dot ${isRecording ? 'active' : ''}`}></span>
-            {isRecording ? 'Recording...' : 'Ready to listen'}
+
+            {isRecording
+              ? 'Recording...'
+              : isTranscribing
+                ? 'Transcribing audio...'
+                : isProcessing
+                  ? 'Improving your text with AI...'
+                  : 'Ready to listen'}
           </div>
 
           <button
             className={`record-button ${isRecording ? 'recording' : ''}`}
             onClick={toggleRecording}
+            disabled={isBusy}
             aria-label={isRecording ? 'Stop recording' : 'Start recording'}
           >
             {isRecording ? '■' : '🎙'}
           </button>
 
-          <h2>{isRecording ? 'Listening to you...' : 'Start speaking'}</h2>
+          <h2>
+            {isRecording
+              ? 'Listening to you...'
+              : isTranscribing
+                ? 'Converting speech to text...'
+                : isProcessing
+                  ? 'Making your text better...'
+                  : 'Start speaking'}
+          </h2>
 
           <p className="recording-description">
             {isRecording
               ? 'Press the button to stop.'
-              : 'Click the microphone button to begin.'}
+              : isBusy
+                ? 'Please wait while Baravu processes your recording.'
+                : 'Click the microphone button to begin.'}
           </p>
 
           <div className="shortcut-hint">
@@ -215,33 +297,66 @@ function App() {
           </section>
         )}
 
-        <section className="transcription-card">
+        {originalTranscription && (
+          <section className="transcription-card">
 
-          <div className="transcription-header">
-            <h3>
-              {isTranscribing ? 'Transcribing...' : 'Transcription'}
-            </h3>
-            <span>Draft</span>
-          </div>
+            <div className="transcription-header">
+              <h3>Original Transcription</h3>
+              <span>Whisper</span>
+            </div>
 
-          <textarea
-            value={transcription}
-            onChange={(event) => setTranscription(event.target.value)}
-            placeholder="Your transcribed text will appear here..."
-          />
+            <textarea
+              value={originalTranscription}
+              readOnly
+              placeholder="Original transcription will appear here..."
+            />
 
-          <div className="transcription-footer">
-            <span>{transcription.length} characters</span>
+            <div className="transcription-footer">
+              <span>{originalTranscription.length} characters</span>
+            </div>
 
-            <button
-              onClick={() => setTranscription('')}
-              disabled={!transcription}
-            >
-              Clear text
-            </button>
-          </div>
+          </section>
+        )}
 
-        </section>
+        {improvedTranscription && (
+          <section className="transcription-card">
+
+            <div className="transcription-header">
+              <h3>AI-Improved Text</h3>
+              <span>Gemini</span>
+            </div>
+
+            <textarea
+              value={improvedTranscription}
+              onChange={(event) => setImprovedTranscription(event.target.value)}
+              placeholder="Your improved text will appear here..."
+            />
+
+            <div className="transcription-footer">
+              <span>{improvedTranscription.length} characters</span>
+
+              <div style={{ display: 'flex', gap: '10px' }}>
+                <button
+                  onClick={() => {
+                    setImprovedTranscription('')
+                    setCopyStatus('')
+                  }}
+                  disabled={!improvedTranscription}
+                >
+                  Clear text
+                </button>
+
+                <button
+                  onClick={copyImprovedText}
+                  disabled={!improvedTranscription.trim()}
+                >
+                  {copyStatus || 'Copy text'}
+                </button>
+              </div>
+            </div>
+
+          </section>
+        )}
 
       </main>
 
