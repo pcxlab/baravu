@@ -1,121 +1,197 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
+import { useEffect, useRef, useState } from 'react'
 import './App.css'
 
 function App() {
-  const [count, setCount] = useState(0)
+  const [isRecording, setIsRecording] = useState(false)
+  const [transcription, setTranscription] = useState('')
+  const [audioUrl, setAudioUrl] = useState<string | null>(null)
+  const [error, setError] = useState('')
+
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null)
+  const streamRef = useRef<MediaStream | null>(null)
+  const audioChunksRef = useRef<Blob[]>([])
+
+  async function startRecording() {
+    try {
+      setError('')
+      setAudioUrl(null)
+
+      // Request microphone access
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+      })
+
+      streamRef.current = stream
+
+      // Create audio recorder
+      const recorder = new MediaRecorder(stream)
+
+      mediaRecorderRef.current = recorder
+      audioChunksRef.current = []
+
+      // Collect recorded audio
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) {
+          audioChunksRef.current.push(event.data)
+        }
+      }
+
+      // Process recording when stopped
+      recorder.onstop = () => {
+        const audioBlob = new Blob(audioChunksRef.current, {
+          type: recorder.mimeType || 'audio/webm',
+        })
+
+        const url = URL.createObjectURL(audioBlob)
+        setAudioUrl(url)
+
+        stream.getTracks().forEach((track) => track.stop())
+        streamRef.current = null
+      }
+
+      recorder.start()
+      setIsRecording(true)
+
+    } catch (err) {
+      console.error('Microphone error:', err)
+
+      setError(
+        'Unable to access the microphone. Please check microphone permissions.'
+      )
+
+      setIsRecording(false)
+    }
+  }
+
+  function stopRecording() {
+    const recorder = mediaRecorderRef.current
+
+    if (recorder && recorder.state !== 'inactive') {
+      recorder.stop()
+    }
+
+    setIsRecording(false)
+  }
+
+  function toggleRecording() {
+    if (isRecording) {
+      stopRecording()
+    } else {
+      void startRecording()
+    }
+  }
+
+  // Clean up microphone and audio resources
+  useEffect(() => {
+    return () => {
+      const recorder = mediaRecorderRef.current
+
+      if (recorder && recorder.state !== 'inactive') {
+        recorder.stop()
+      }
+
+      streamRef.current?.getTracks().forEach((track) => track.stop())
+    }
+  }, [])
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
+    <div className="app-container">
+
+      <header className="app-header">
+        <div className="brand">
+          <div className="brand-icon">B</div>
+          <span>Baravu</span>
         </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
+
+        <div className="header-actions">
+          <button className="header-button">History</button>
+          <button className="header-button">Settings</button>
+        </div>
+      </header>
+
+      <main className="workspace">
+
+        <div className="welcome-section">
+          <h1>Your voice, beautifully written.</h1>
+          <p>Speak naturally. Let Baravu handle the typing.</p>
+        </div>
+
+        <section className="recording-card">
+
+          <div className="recording-status">
+            <span className={`status-dot ${isRecording ? 'active' : ''}`}></span>
+            {isRecording ? 'Recording...' : 'Ready to listen'}
+          </div>
+
+          <button
+            className={`record-button ${isRecording ? 'recording' : ''}`}
+            onClick={toggleRecording}
+            aria-label={isRecording ? 'Stop recording' : 'Start recording'}
+          >
+            {isRecording ? '■' : '🎙'}
+          </button>
+
+          <h2>{isRecording ? 'Listening to you...' : 'Start speaking'}</h2>
+
+          <p className="recording-description">
+            {isRecording
+              ? 'Press the button to stop.'
+              : 'Click the microphone button to begin.'}
           </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
 
-      <div className="ticks"></div>
+          <div className="shortcut-hint">
+            Global shortcut coming soon
+          </div>
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
+          {error && (
+            <p role="alert" style={{ color: '#ed5268', marginTop: '15px' }}>
+              {error}
+            </p>
+          )}
 
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+        </section>
+
+        {audioUrl && (
+          <section className="transcription-card">
+            <h3>Recorded Audio</h3>
+            <audio controls src={audioUrl} style={{ width: '100%', marginTop: '15px' }} />
+          </section>
+        )}
+
+        <section className="transcription-card">
+
+          <div className="transcription-header">
+            <h3>Transcription</h3>
+            <span>Draft</span>
+          </div>
+
+          <textarea
+            value={transcription}
+            onChange={(event) => setTranscription(event.target.value)}
+            placeholder="Your transcribed text will appear here..."
+          />
+
+          <div className="transcription-footer">
+            <span>{transcription.length} characters</span>
+
+            <button
+              onClick={() => setTranscription('')}
+              disabled={!transcription}
+            >
+              Clear text
+            </button>
+          </div>
+
+        </section>
+
+      </main>
+
+      <footer className="app-footer">
+        <span>Baravu</span>
+        <span>Voice typing, simplified.</span>
+      </footer>
+
+    </div>
   )
 }
 
