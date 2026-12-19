@@ -6,4 +6,8 @@ contextBridge.exposeInMainWorld('baravu', {
   copyText: (text: string) => {
     return ipcRenderer.invoke('clipboard:write-text', text)
   },
+
+  insertText: (text: string) => {
+    return ipcRenderer.invoke('text:insert', text)
+  },
 })

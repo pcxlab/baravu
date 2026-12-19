@@ -5,6 +5,7 @@ declare global {
     baravu: {
       platform: string
       copyText: (text: string) => Promise<boolean>
+      insertText: (text: string) => Promise<boolean>
     }
   }
 }

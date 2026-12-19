@@ -12,6 +12,7 @@ function App() {
   const [audioUrl, setAudioUrl] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [copyStatus, setCopyStatus] = useState('')
+  const [insertStatus, setInsertStatus] = useState('')
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
@@ -21,6 +22,7 @@ function App() {
     try {
       setError('')
       setCopyStatus('')
+      setInsertStatus('')
       setAudioUrl(null)
       setOriginalTranscription('')
       setImprovedTranscription('')
@@ -182,6 +184,31 @@ function App() {
     }
   }
 
+  // Insert AI-improved text into the previously active Windows application.
+  async function insertImprovedText() {
+    try {
+      setError('')
+      setInsertStatus('Inserting...')
+
+      await window.baravu.insertText(improvedTranscription)
+
+      setInsertStatus('Inserted!')
+
+      window.setTimeout(() => {
+        setInsertStatus('')
+      }, 2000)
+
+    } catch (err) {
+      console.error('Text insertion error:', err)
+      setInsertStatus('')
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to insert text.'
+      )
+    }
+  }
+
   // Clean up microphone and audio resources.
   useEffect(() => {
     return () => {
@@ -328,7 +355,10 @@ function App() {
 
             <textarea
               value={improvedTranscription}
-              onChange={(event) => setImprovedTranscription(event.target.value)}
+              onChange={(event) => {
+                setImprovedTranscription(event.target.value)
+                setInsertStatus('')
+              }}
               placeholder="Your improved text will appear here..."
             />
 
@@ -340,6 +370,7 @@ function App() {
                   onClick={() => {
                     setImprovedTranscription('')
                     setCopyStatus('')
+                    setInsertStatus('')
                   }}
                   disabled={!improvedTranscription}
                 >
@@ -351,6 +382,13 @@ function App() {
                   disabled={!improvedTranscription.trim()}
                 >
                   {copyStatus || 'Copy text'}
+                </button>
+
+                <button
+                  onClick={insertImprovedText}
+                  disabled={!improvedTranscription.trim() || isBusy}
+                >
+                  {insertStatus || 'Insert Text'}
                 </button>
               </div>
             </div>

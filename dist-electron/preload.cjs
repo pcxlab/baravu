@@ -6,5 +6,8 @@ electron_1.contextBridge.exposeInMainWorld('baravu', {
     copyText: (text) => {
         return electron_1.ipcRenderer.invoke('clipboard:write-text', text);
     },
+    insertText: (text) => {
+        return electron_1.ipcRenderer.invoke('text:insert', text);
+    },
 });
 //# sourceMappingURL=preload.cjs.map
